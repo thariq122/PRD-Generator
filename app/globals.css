@@ -1,26 +1,70 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --color-brand-bg: #121824;
+  --color-brand-surface: #1E2536;
+  --color-brand-surface-hover: #252E42;
+  --color-brand-border: #2D3748;
+  --color-brand-primary: #D05238;
+  --color-brand-primary-hover: #B8432C;
+  --color-brand-text: #F3F4F6;
+  --color-brand-muted: #9CA3AF;
+  --color-brand-badge: #0D5C3A;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  --background: #121824;
+  --foreground: #F3F4F6;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: 'Inter', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121824;
+}
+::-webkit-scrollbar-thumb {
+  background: #2D3748;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B475C;
+}
+
+.prose pre {
+  background-color: #181F2E !important;
+  border: 1px solid #2D3748;
+  border-radius: 0.5rem;
+  padding: 1rem;
+}
+.prose code {
+  color: #F3F4F6;
+  background-color: #252E42;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+}
+.prose h1, .prose h2, .prose h3 {
+  color: #F3F4F6 !important;
+  border-bottom: 1px solid #2D3748;
+  padding-bottom: 0.3rem;
+}
+.prose blockquote {
+  border-left-color: #D05238;
+  color: #9CA3AF;
+}
+.prose a {
+  color: #D05238;
 }

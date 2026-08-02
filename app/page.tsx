@@ -1,65 +1,514 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+type Language = "id" | "en";
+type Step = 1 | 2 | 3;
+type ViewMode = "preview" | "raw";
+
+type LoadingStep = {
+  progress: string;
+  text: string;
+};
+
+const loadingSteps: LoadingStep[] = [
+  { progress: "25%", text: "Menganalisis ide produk & konteks..." },
+  { progress: "55%", text: "Menyusun User Stories & MVP features..." },
+  { progress: "85%", text: "Merancang Tech Stack & Data Schema..." },
+  { progress: "100%", text: "Membuat dokumen Markdown PRD..." },
+];
+
+const sampleIdea =
+  "Aplikasi tracking pengeluaran harian, bisa input lewat WhatsApp, ada dashboard ringkasan bulanan, dan sistem pengingat budget otomatis.";
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function renderMarkdown(markdown: string) {
+  const escaped = escapeHtml(markdown);
+
+  return escaped
+    .replace(/^### (.*$)/gim, "<h3>$1</h3>")
+    .replace(/^## (.*$)/gim, "<h2>$1</h2>")
+    .replace(/^# (.*$)/gim, "<h1>$1</h1>")
+    .replace(/^> (.*$)/gim, "<blockquote>$1</blockquote>")
+    .replace(/^- \[x\] (.*$)/gim, '<li><input type="checkbox" checked disabled /> $1</li>')
+    .replace(/^- \[ \] (.*$)/gim, '<li><input type="checkbox" disabled /> $1</li>')
+    .replace(/^- (.*$)/gim, "<li>$1</li>")
+    .replace(/^\d+\. (.*$)/gim, "<li>$1</li>")
+    .replace(/\*\*(.*?)\*\*/gim, "<strong>$1</strong>")
+    .replace(/\*(.*?)\*/gim, "<em>$1</em>")
+    .replace(/`([^`]+)`/gim, "<code>$1</code>")
+    .replace(/```text([\s\S]*?)```/gim, "<pre><code>$1</code></pre>")
+    .replace(/\n---\n/gim, "<hr />")
+    .replace(/(?:<li>.*?<\/li>\n?)+/gim, (match) => `<ul>${match}</ul>`)
+    .split("\n\n")
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return "";
+      if (/^<(h1|h2|h3|blockquote|pre|ul|hr)/.test(trimmed)) return trimmed;
+      return `<p>${trimmed.replace(/\n/g, "<br />")}</p>`;
+    })
+    .join("");
+}
+
+function generateMarkdown(userIdea: string, language: Language) {
+  const now = new Date().toISOString().split("T")[0];
+  const languageLabel = language === "id" ? "Bahasa Indonesia" : "English";
+
+  return `# 📋 Product Requirement Document (PRD) — PRD Studio Output
+
+> **Generated on:** ${now} | **Language:** ${languageLabel}  
+> **Source Prompt:** "${userIdea}"
+
+---
+
+## 1. Project Overview
+Aplikasi ini dirancang berdasarkan kebutuhan: *${userIdea}*. Solusi ini difokuskan pada pengalaman pengguna yang efisien, cepat, dan terintegrasi secara mulus.
+
+## 2. Goals & Objectives
+- **Automasi:** Mengurangi proses manual dalam pencatatan dan manajemen data.
+- **Kemudahan Akses:** Antarmuka responsif dan intuitif untuk semua perangkat.
+- **Integritas Data:** Penyimpanan terstruktur dengan performa tinggi.
+
+## 3. MVP Features
+### 3.1 Core Features
+1. **Input & Parsing Otomatis:** Sistem dapat menerima masukan pengguna dan mengubahnya menjadi format terstruktur.
+2. **Dashboard Analytics:** Ringkasan visual real-time mengenai performa dan metrik utama.
+3. **Notifikasi & Pengingat:** Sistem peringatan otomatis berdasarkan batas (threshold) yang dikustomisasi.
+
+### 3.2 User Stories
+- *Sebagai pengguna*, saya ingin dapat mencatat data dengan cepat agar tidak menyita waktu.
+- *Sebagai admin*, saya ingin melihat ringkasan performa harian/bulanan dalam satu layar.
+
+---
+
+## 4. Proposed Tech Stack
+- **Frontend:** Next.js 16 (App Router), TypeScript, Tailwind CSS v4
+- **Backend:** Python / FastAPI
+- **AI Engine:** Google Gemini API
+- **Database:** PostgreSQL / Supabase
+
+---
+
+## 5. System Architecture
+\`\`\`text
+User Interface (Next.js) ---> API Gateway (FastAPI) ---> AI Engine (Gemini)
+                                     |
+                                     v
+                               Database (PostgreSQL)
+\`\`\`
+
+---
+
+## 6. Action Items & Sprint Plan
+- [x] Refinement Ide & Definisi Scope
+- [ ] Setup Repository & Boilerplate Tech Stack
+- [ ] Integrasi Gemini API
+- [ ] Pengujian User Acceptance Test (UAT)
+`;
+}
 
 export default function Home() {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [idea, setIdea] = useState("");
+  const [language, setLanguage] = useState<Language>("id");
+  const [currentStep, setCurrentStep] = useState<Step>(1);
+  const [viewMode, setViewMode] = useState<ViewMode>("preview");
+  const [currentMarkdown, setCurrentMarkdown] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadingProgress, setLoadingProgress] = useState("0%");
+  const [loadingStatus, setLoadingStatus] = useState("Mengolah Ide Produk...");
+  const [toastMessage, setToastMessage] = useState("");
+  const [toastVisible, setToastVisible] = useState(false);
+
+  const renderedMarkdown = useMemo(() => renderMarkdown(currentMarkdown), [currentMarkdown]);
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    setToastVisible(true);
+
+    if (toastTimeoutRef.current) {
+      clearTimeout(toastTimeoutRef.current);
+    }
+
+    toastTimeoutRef.current = setTimeout(() => {
+      setToastVisible(false);
+    }, 3000);
+  };
+
+  const fillSamplePrompt = () => {
+    setIdea(sampleIdea);
+    textareaRef.current?.focus();
+    showToast("Contoh ide berhasil dimuat!");
+  };
+
+  const goToStep = (step: Step) => {
+    if (step !== 1 && !currentMarkdown) {
+      showToast("Buat PRD terlebih dahulu!");
+      return;
+    }
+
+    if (step === 3) {
+      void downloadMarkdown();
+    }
+
+    setCurrentStep(step);
+  };
+
+  const generatePRD = () => {
+    const trimmedIdea = idea.trim();
+    if (!trimmedIdea) {
+      showToast("Silakan tuliskan ide produk Anda terlebih dahulu!");
+      return;
+    }
+
+    setIsLoading(true);
+    setCurrentStep(1);
+    setLoadingProgress("0%");
+    setLoadingStatus("Mengolah Ide Produk...");
+
+    let index = 0;
+
+    if (loadingIntervalRef.current) {
+      clearInterval(loadingIntervalRef.current);
+    }
+
+    if (loadingTimeoutRef.current) {
+      clearTimeout(loadingTimeoutRef.current);
+    }
+
+    loadingIntervalRef.current = setInterval(() => {
+      if (index < loadingSteps.length) {
+        setLoadingProgress(loadingSteps[index].progress);
+        setLoadingStatus(loadingSteps[index].text);
+        index += 1;
+        return;
+      }
+
+      if (loadingIntervalRef.current) {
+        clearInterval(loadingIntervalRef.current);
+      }
+
+      loadingTimeoutRef.current = setTimeout(() => {
+        setCurrentMarkdown(generateMarkdown(trimmedIdea, language));
+        setIsLoading(false);
+        setCurrentStep(2);
+        setViewMode("preview");
+        showToast("PRD Berhasil Dibuat oleh AI!");
+      }, 400);
+    }, 500);
+  };
+
+  const copyMarkdown = async () => {
+    if (!currentMarkdown) return;
+
+    try {
+      await navigator.clipboard.writeText(currentMarkdown);
+      showToast("Markdown berhasil disalin ke clipboard!");
+    } catch {
+      showToast("Gagal menyalin markdown!");
+    }
+  };
+
+  const downloadMarkdown = async () => {
+    if (!currentMarkdown) return;
+
+    const blob = new Blob([currentMarkdown], { type: "text/markdown;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.setAttribute("download", "PRD_Studio_Output.md");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast("File PRD_Studio_Output.md berhasil diunduh!");
+  };
+
+  useEffect(() => {
+    return () => {
+      if (loadingIntervalRef.current) {
+        clearInterval(loadingIntervalRef.current);
+      }
+      if (loadingTimeoutRef.current) {
+        clearTimeout(loadingTimeoutRef.current);
+      }
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+      }
+    };
+  }, []);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <>
+      <header className="border-b border-brand-border bg-brand-bg/80 backdrop-blur sticky top-0 z-50 px-4 lg:px-8 py-3.5 flex items-center justify-between">
+        <div className="flex items-center space-x-3">
+          <button className="text-brand-muted hover:text-brand-text lg:hidden focus:outline-none" aria-label="Menu" type="button">
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <button type="button" className="flex items-center space-x-2 cursor-pointer" onClick={() => goToStep(1)}>
+            <div className="w-7 h-7 rounded-lg bg-brand-primary flex items-center justify-center font-bold text-white text-sm">P</div>
+            <span className="font-bold text-lg tracking-tight text-brand-text">
+              prd<span className="text-brand-primary">studio</span>
+            </span>
+          </button>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
+          <button type="button" className="flex items-center space-x-2 text-brand-primary cursor-pointer" onClick={() => goToStep(1)}>
+            <span className="w-2 h-2 rounded-full bg-brand-primary" />
+            <span>Struktur / Ide</span>
+          </button>
+          <div className="w-8 h-px bg-brand-border" />
+          <button
+            type="button"
+            className={`flex items-center space-x-2 cursor-pointer transition-colors ${
+              currentStep === 2 ? "text-brand-primary" : "text-brand-muted hover:text-brand-text"
+            }`}
+            onClick={() => goToStep(2)}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            <span className={`w-2 h-2 rounded-full ${currentStep >= 2 ? "bg-brand-primary" : "bg-brand-border"}`} />
+            <span>PRD Preview</span>
+          </button>
+          <div className="w-8 h-px bg-brand-border" />
+          <button
+            type="button"
+            className={`flex items-center space-x-2 cursor-pointer transition-colors ${
+              currentStep === 3 ? "text-brand-primary" : "text-brand-muted hover:text-brand-text"
+            }`}
+            onClick={() => goToStep(3)}
           >
-            Documentation
-          </a>
+            <span className={`w-2 h-2 rounded-full ${currentStep >= 3 ? "bg-brand-primary" : "bg-brand-border"}`} />
+            <span>Download</span>
+          </button>
+        </nav>
+
+        <div className="flex items-center space-x-3">
+          <span className="text-xs px-2.5 py-1 rounded-full bg-brand-surface border border-brand-border text-brand-muted font-mono">Free</span>
+          <button type="button" className="bg-brand-primary hover:bg-brand-primary-hover text-white text-xs md:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-all transform active:scale-95 shadow-sm">
+            Upgrade
+          </button>
+          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-blue-500 flex items-center justify-center text-xs font-bold text-white ring-2 ring-brand-border cursor-pointer">
+            RD
+          </div>
         </div>
+      </header>
+
+      <main className="flex-grow flex items-center justify-center p-4 md:p-6 my-auto">
+        {currentStep === 1 && !isLoading && (
+          <section className="w-full max-w-2xl mx-auto flex flex-col items-center space-y-6 transition-all duration-300">
+            <div className="text-center space-y-3">
+              <div className="inline-flex items-center space-x-2">
+                <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-brand-text">Mau bikin apa?</h1>
+                <span className="bg-brand-badge p-1.5 rounded-lg inline-flex items-center justify-center text-emerald-300 shadow-inner">
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                </span>
+              </div>
+              <p className="text-brand-muted text-sm md:text-base max-w-md mx-auto">
+                Ubah ide kamu menjadi rencana yang bisa dipahami AI tools pilihanmu.
+                <button
+                  type="button"
+                  onClick={fillSamplePrompt}
+                  className="inline-flex items-center space-x-1 text-xs bg-brand-surface border border-brand-border hover:border-brand-primary px-2.5 py-1 rounded-full text-brand-text transition-colors mt-1 md:mt-0 font-mono ml-2"
+                >
+                  <span>contoh_prd.md</span>
+                  <svg className="w-3 h-3 text-brand-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                  </svg>
+                </button>
+              </p>
+            </div>
+
+            <div className="w-full bg-brand-surface border border-brand-border rounded-2xl p-4 md:p-5 shadow-2xl focus-within:ring-2 focus-within:ring-brand-primary/50 focus-within:border-brand-primary transition-all">
+              <textarea
+                ref={textareaRef}
+                value={idea}
+                onChange={(event) => setIdea(event.target.value)}
+                onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                    event.preventDefault();
+                    generatePRD();
+                  }
+                }}
+                rows={4}
+                placeholder="Contoh: 'Aplikasi tracking pengeluaran harian, bisa input lewat WhatsApp, ada dashboard ringkasan bulanan...'"
+                className="w-full bg-transparent border-0 text-brand-text placeholder-gray-500 text-sm md:text-base focus:ring-0 focus:outline-none resize-none leading-relaxed"
+              />
+
+              <div className="flex items-center justify-between pt-3 border-t border-brand-border/60 mt-2">
+                <div className="flex items-center space-x-2">
+                  <button type="button" className="flex items-center space-x-1.5 text-xs text-brand-muted bg-brand-bg hover:bg-brand-surface-hover border border-brand-border px-3 py-1.5 rounded-lg transition-colors">
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                    </svg>
+                    <span>Referensi</span>
+                  </button>
+
+                  <div className="relative">
+                    <select
+                      value={language}
+                      onChange={(event) => setLanguage(event.target.value as Language)}
+                      className="appearance-none bg-brand-bg text-brand-muted hover:text-brand-text border border-brand-border text-xs rounded-lg px-3 py-1.5 pr-7 focus:outline-none cursor-pointer"
+                    >
+                      <option value="id">Bahasa Indonesia</option>
+                      <option value="en">English (US)</option>
+                    </select>
+                    <svg className="w-3.5 h-3.5 text-brand-muted absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={generatePRD}
+                  className="w-9 h-9 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-white flex items-center justify-center transition-all transform active:scale-90 shadow-md group"
+                  title="Generate PRD"
+                >
+                  <svg className="w-4 h-4 transform group-hover:-translate-y-0.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <p className="text-xs text-brand-muted">
+              Tekan <kbd className="px-1.5 py-0.5 rounded bg-brand-surface border border-brand-border font-mono text-[10px]">Ctrl + Enter</kbd> untuk langsung generate.
+            </p>
+          </section>
+        )}
+
+        {isLoading && (
+          <section className="w-full max-w-md mx-auto text-center space-y-6 py-12">
+            <div className="relative w-20 h-20 mx-auto">
+              <div className="absolute inset-0 rounded-full border-4 border-brand-surface" />
+              <div className="absolute inset-0 rounded-full border-4 border-brand-primary border-t-transparent animate-spin" />
+              <div className="absolute inset-0 flex items-center justify-center font-bold text-brand-primary text-xs">GEMINI</div>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-lg font-semibold text-brand-text">{loadingStatus}</h3>
+              <p className="text-sm text-brand-muted animate-pulse">Menyusun struktur PRD, User Stories & Tech Stack...</p>
+            </div>
+            <div className="w-full bg-brand-surface h-1.5 rounded-full overflow-hidden border border-brand-border">
+              <div className="bg-brand-primary h-full transition-all duration-300" style={{ width: loadingProgress }} />
+            </div>
+          </section>
+        )}
+
+        {currentStep >= 2 && !isLoading && (
+          <section className="w-full max-w-5xl mx-auto space-y-4">
+            <div className="bg-brand-surface border border-brand-border rounded-xl p-3 md:p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+              <div className="flex items-center space-x-3">
+                <button
+                  type="button"
+                  onClick={() => goToStep(1)}
+                  className="flex items-center space-x-1.5 text-xs md:text-sm text-brand-muted hover:text-brand-text bg-brand-bg px-3 py-1.5 rounded-lg border border-brand-border transition-colors"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                  </svg>
+                  <span>Edit Ide</span>
+                </button>
+                <span className="text-brand-border">|</span>
+                <div className="flex items-center space-x-1 bg-brand-bg p-1 rounded-lg border border-brand-border text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("preview")}
+                    className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                      viewMode === "preview" ? "bg-brand-surface text-brand-text" : "text-brand-muted hover:text-brand-text"
+                    }`}
+                  >
+                    Rendered
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("raw")}
+                    className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                      viewMode === "raw" ? "bg-brand-surface text-brand-text" : "text-brand-muted hover:text-brand-text"
+                    }`}
+                  >
+                    Raw Markdown
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => void copyMarkdown()}
+                  className="flex items-center space-x-1.5 text-xs md:text-sm bg-brand-bg hover:bg-brand-surface-hover text-brand-text border border-brand-border px-3.5 py-1.5 rounded-lg transition-colors"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                  </svg>
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadMarkdown()}
+                  className="flex items-center space-x-1.5 text-xs md:text-sm bg-brand-primary hover:bg-brand-primary-hover text-white font-medium px-4 py-1.5 rounded-lg transition-all shadow-md active:scale-95"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                  <span>Download .md</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 md:p-8 shadow-2xl min-h-[500px] overflow-x-auto">
+              {viewMode === "preview" ? (
+                <div className="prose max-w-none text-brand-text" dangerouslySetInnerHTML={{ __html: renderedMarkdown }} />
+              ) : (
+                <textarea
+                  value={currentMarkdown}
+                  readOnly
+                  className="w-full h-[550px] bg-brand-bg border border-brand-border rounded-xl p-4 font-mono text-sm text-gray-300 focus:outline-none focus:ring-1 focus:ring-brand-primary"
+                />
+              )}
+            </div>
+          </section>
+        )}
       </main>
-    </div>
+
+      <footer className="border-t border-brand-border/40 py-4 px-4 text-center text-xs text-brand-muted">
+        <div className="flex items-center justify-center space-x-4">
+          <span>
+            Product by <strong className="text-brand-text font-medium">Raf Dev</strong>{" "}
+            <span className="text-[10px] bg-brand-surface px-1.5 py-0.5 rounded text-brand-muted border border-brand-border">30.7K</span>
+          </span>
+          <span className="text-brand-border">•</span>
+          <a href="https://discord.com" target="_blank" rel="noreferrer" className="hover:text-brand-text transition-colors inline-flex items-center space-x-1">
+            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+            </svg>
+            <span>Discord</span>
+          </a>
+        </div>
+      </footer>
+
+      <div
+        className={`fixed bottom-6 right-6 bg-brand-surface border border-brand-primary text-brand-text px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-3 transition-all duration-300 z-50 ${
+          toastVisible ? "translate-y-0 opacity-100" : "translate-y-20 opacity-0"
+        }`}
+      >
+        <div className="w-2 h-2 rounded-full bg-brand-primary animate-ping" />
+        <span className="text-sm font-medium">{toastMessage}</span>
+      </div>
+    </>
   );
 }
