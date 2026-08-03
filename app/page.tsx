@@ -280,7 +280,7 @@ export default function Home() {
 
   return (
     <>
-      <header className="border-b border-brand-border bg-brand-bg/80 backdrop-blur sticky top-0 z-50 px-4 lg:px-8 py-3.5 flex items-center justify-between">
+      <header className="border-b border-brand-border bg-brand-bg/80 backdrop-blur sticky top-0 z-50 px-4 lg:px-8 py-3.5 grid grid-cols-[1fr_auto_1fr] items-center">
         <div className="flex items-center space-x-3">
           <button className="text-brand-muted hover:text-brand-text lg:hidden focus:outline-none" aria-label="Menu" type="button" onClick={() => setHistoryOpen(true)}>
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -295,7 +295,7 @@ export default function Home() {
           </button>
         </div>
 
-        <nav className="hidden md:flex items-center space-x-6 text-sm font-medium">
+        <nav className="flex items-center justify-center space-x-6 text-sm font-medium">
           <button type="button" className="flex items-center space-x-2 text-brand-primary cursor-pointer" onClick={() => goToStep(1)}>
             <span className="w-2 h-2 rounded-full bg-brand-primary" />
             <span>Struktur / Ide</span>
@@ -324,7 +324,7 @@ export default function Home() {
           </button>
         </nav>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center justify-end space-x-3">
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
@@ -341,12 +341,6 @@ export default function Home() {
             )}
           </button>
           <span className="text-xs px-2.5 py-1 rounded-full bg-brand-surface border border-brand-border text-brand-muted font-mono">Free</span>
-          <button type="button" className="bg-brand-primary hover:bg-brand-primary-hover text-white text-xs md:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-all transform active:scale-95 shadow-sm">
-            Upgrade
-          </button>
-          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-blue-500 flex items-center justify-center text-xs font-bold text-white ring-2 ring-brand-border cursor-pointer">
-            RD
-          </div>
         </div>
       </header>
 
