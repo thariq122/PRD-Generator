@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
 
 const SYSTEM_PROMPT = `You are PRD Studio, an AI specialized in generating Product Requirement Documents (PRD).
 Given a product idea, produce a complete, professional PRD in Markdown.
@@ -38,7 +37,7 @@ A concise explanation of the project based on the idea.
 ## 4. Proposed Tech Stack
 - **Frontend:** <stack suggestion>
 - **Backend:** <stack suggestion>
-- **AI Engine:** Google Gemini API
+- **AI Engine:** AI API
 - **Database:** <suggestion>
 - **Infra:** <suggestion>
 
@@ -61,15 +60,40 @@ A concise explanation of the project based on the idea.
 ## 7. Action Items & Sprint Plan
 - [x] Refine & define scope
 - [ ] Setup repo & boilerplate
-- [ ] Backend API + Gemini integration
+- [ ] Backend API + AI integration
 - [ ] Frontend MVP
 - [ ] UAT testing
 
 ---
 Keep content professional and concise. Do NOT add extra sections beyond those listed.`;
 
+const FREE_MODELS = [
+  "openai/gpt-oss-20b:free",
+  "google/gemma-4-31b-it:free",
+  "inclusionai/ling-3.0-flash:free",
+];
+
 const buildPrompt = (idea: string, language: "id" | "en") =>
   `${SYSTEM_PROMPT}\n\nIdea: "${idea}"\nLanguage: ${language}`;
+
+async function callOpenRouter(model: string, messages: { role: string; content: string }[]) {
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ model, messages }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`OpenRouter ${res.status}: ${text}`);
+  }
+
+  const data = await res.json();
+  return data?.choices?.[0]?.message?.content ?? "";
+}
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
@@ -80,26 +104,35 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Idea is required" }, { status: 400 });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "Gemini API key not configured" },
+      { error: "OpenRouter API key not configured" },
       { status: 500 }
     );
   }
 
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: buildPrompt(idea, language) },
+  ];
 
-  try {
-    const result = await model.generateContent(buildPrompt(idea, language));
-    const markdown = result.response.text();
-    return NextResponse.json({ markdown });
-  } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : "unknown error";
-    return NextResponse.json(
-      { error: "Gemini generation failed", detail },
-      { status: 502 }
-    );
+  let attempts = 0;
+  let lastError: string = "unknown error";
+
+  for (const model of FREE_MODELS) {
+    attempts += 1;
+    try {
+      const markdown = await callOpenRouter(model, messages);
+      return NextResponse.json({ markdown, model });
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err.message : "unknown error";
+      if (attempts >= FREE_MODELS.length) break;
+    }
   }
+
+  return NextResponse.json(
+    { error: "AI generation failed", detail: lastError },
+    { status: 502 }
+  );
 }
