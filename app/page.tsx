@@ -488,8 +488,8 @@ export default function Home() {
       <footer className="border-t border-brand-border/40 py-4 px-4 text-center text-xs text-brand-muted">
         <div className="flex items-center justify-center space-x-4">
           <span>
-            Product by <strong className="text-brand-text font-medium">Raf Dev</strong>{" "}
-            <span className="text-[10px] bg-brand-surface px-1.5 py-0.5 rounded text-brand-muted border border-brand-border">30.7K</span>
+            Build By <strong className="text-brand-text font-medium">Thariq</strong>{" "}
+            <span className="text-[10px] bg-brand-surface px-1.5 py-0.5 rounded text-brand-muted border border-brand-border">2k</span>
           </span>
           <span className="text-brand-border">•</span>
           <a href="https://discord.com" target="_blank" rel="noreferrer" className="hover:text-brand-text transition-colors inline-flex items-center space-x-1">
