@@ -68,3 +68,42 @@ body {
 .prose a {
   color: #D05238;
 }
+
+/* Light theme used only when capturing the preview to PDF. */
+.prose-print {
+  color: #111827 !important;
+  background-color: #ffffff;
+}
+.prose-print h1,
+.prose-print h2,
+.prose-print h3 {
+  color: #111827 !important;
+  border-bottom: 1px solid #d1d5db;
+  padding-bottom: 0.3rem;
+}
+.prose-print code {
+  color: #111827 !important;
+  background-color: #f3f4f6;
+  padding: 0.2rem 0.4rem;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+}
+.prose-print pre {
+  background-color: #f9fafb !important;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.prose-print strong {
+  color: #111827 !important;
+}
+.prose-print blockquote {
+  border-left-color: #D05238;
+  color: #374151;
+}
+.prose-print li {
+  color: #111827;
+}

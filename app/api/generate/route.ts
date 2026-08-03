@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const SYSTEM_PROMPT = `You are PRD Studio, an AI specialized in generating Product Requirement Documents (PRD).
+const SYSTEM_PROMPT = `You are PRD Studio, an expert Product Manager and AI specialized in generating professional Product Requirement Documents (PRD).
 Given a product idea, produce a complete, professional PRD in Markdown.
+
+Write in a clear, professional, and concise tone. Be specific and concrete — avoid vague filler. Use the language requested by the user.
+
 Structure the output EXACTLY like this:
 
 # 📋 Product Requirement Document (PRD) — PRD Studio Output
@@ -19,13 +22,13 @@ A concise explanation of the project based on the idea.
 ## 2. Goals & Objectives
 - **Business Goals:** <goals>
 - **User Goals:** <goals>
-- **Success Metrics:** <metrics>
+- **Success Metrics:** <measurable metrics>
 
 ---
 
 ## 3. MVP Features
 ### 3.1 Core Features
-1. <feature>
+1. <feature> — one sentence of value
 2. <feature>
 
 ### 3.2 User Stories
@@ -65,6 +68,25 @@ A concise explanation of the project based on the idea.
 - [ ] UAT testing
 
 ---
+
+## 8. Success Criteria
+- **Quantitative:** <measurable success indicators>
+- **Qualitative:** <observable quality signals>
+- **Definition of Done:** <conditions for the MVP to be considered complete>
+
+---
+
+## 9. Assumptions & Dependencies
+- **Assumptions:** <what is assumed about users, market, or environment>
+- **Dependencies:** <third-party services, teams, or systems this product depends on>
+
+---
+
+## 10. Out of Scope
+- <what will NOT be included in the MVP, explicitly>
+- <items deferred to future releases>
+
+---
 Keep content professional and concise. Do NOT add extra sections beyond those listed.`;
 
 const FREE_MODELS = [
@@ -74,7 +96,7 @@ const FREE_MODELS = [
 ];
 
 const buildPrompt = (idea: string, language: "id" | "en") =>
-  `${SYSTEM_PROMPT}\n\nIdea: "${idea}"\nLanguage: ${language}`;
+  `Please generate a PRD for the following product idea.\n\nIdea: "${idea}"\nLanguage: ${language}`;
 
 async function callOpenRouter(model: string, messages: { role: string; content: string }[]) {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -83,7 +105,7 @@ async function callOpenRouter(model: string, messages: { role: string; content: 
       Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ model, messages }),
+    body: JSON.stringify({ model, messages, temperature: 0.4 }),
   });
 
   if (!res.ok) {

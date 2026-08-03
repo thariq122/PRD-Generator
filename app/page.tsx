@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { jsPDF } from "jspdf";
+import html2canvas from "html2canvas";
 import { createHistoryItem, HistoryItem, loadHistory, saveHistory } from "@/lib/history";
 
 type Language = "id" | "en";
@@ -59,8 +61,21 @@ function renderMarkdown(markdown: string) {
     .join("");
 }
 
+function slugifyIdea(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .slice(0, 60)
+    .replace(/^-+|-+$/g, "");
+}
+
 export default function Home() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const pdfRootRef = useRef<HTMLDivElement | null>(null);
   const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const loadingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -202,16 +217,59 @@ export default function Home() {
   const downloadMarkdown = async () => {
     if (!currentMarkdown) return;
 
+    const fileName = slugifyIdea(idea) || "PRD_Studio_Output";
     const blob = new Blob([currentMarkdown], { type: "text/markdown;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.setAttribute("download", "PRD_Studio_Output.md");
+    link.setAttribute("download", `${fileName}.md`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast("File PRD_Studio_Output.md berhasil diunduh!");
+    showToast(`File ${fileName}.md berhasil diunduh!`);
+  };
+
+  const exportPDF = async () => {
+    if (!currentMarkdown) return;
+    const root = pdfRootRef.current;
+    if (!root) return;
+
+    showToast("Menyiapkan file PDF...");
+    root.style.display = "block";
+
+    try {
+      const canvas = await html2canvas(root, { backgroundColor: "#ffffff", scale: 2, useCORS: true });
+      const imgData = canvas.toDataURL("image/jpeg", 0.95);
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 12;
+      const imgWidth = pageWidth - margin * 2;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      const pageContentHeight = pageHeight - margin * 2;
+
+      let heightLeft = imgHeight;
+      let position = margin;
+
+      pdf.addImage(imgData, "JPEG", margin, position, imgWidth, imgHeight);
+      heightLeft -= pageContentHeight;
+
+      while (heightLeft > 0) {
+        position -= pageContentHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, "JPEG", margin, position, imgWidth, imgHeight);
+        heightLeft -= pageContentHeight;
+      }
+
+      const fileName = slugifyIdea(idea) || "PRD_Studio_Output";
+      pdf.save(`${fileName}.pdf`);
+      showToast("File PDF berhasil diunduh!");
+    } catch {
+      showToast("Gagal membuat file PDF!");
+    } finally {
+      root.style.display = "none";
+    }
   };
 
   useEffect(() => {
@@ -483,7 +541,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="flex items-center space-x-2">
+               <div className="flex items-center space-x-2">
                 <button
                   type="button"
                   onClick={() => void copyMarkdown()}
@@ -504,12 +562,25 @@ export default function Home() {
                   </svg>
                   <span>Download .md</span>
                 </button>
+                {viewMode === "preview" && (
+                  <button
+                    type="button"
+                    onClick={() => void exportPDF()}
+                    className="flex items-center space-x-1.5 text-xs md:text-sm bg-brand-bg hover:bg-brand-surface-hover text-brand-text border border-brand-border px-3.5 py-1.5 rounded-lg transition-colors"
+                    title="Export to PDF"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 9V2h12v7m-9 5h.01M15 14h.01M9 18h6v2H9z" />
+                    </svg>
+                    <span>Export PDF</span>
+                  </button>
+                )}
               </div>
             </div>
 
             <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 md:p-8 shadow-2xl min-h-[500px] overflow-x-auto">
               {viewMode === "preview" ? (
-                <div className="prose max-w-none text-brand-text" dangerouslySetInnerHTML={{ __html: renderedMarkdown }} />
+                <div ref={previewRef} className="prose max-w-none text-brand-text" dangerouslySetInnerHTML={{ __html: renderedMarkdown }} />
               ) : (
                 <textarea
                   value={currentMarkdown}
@@ -521,6 +592,14 @@ export default function Home() {
           </section>
         )}
       </main>
+
+      <div
+        ref={pdfRootRef}
+        aria-hidden
+        className="absolute left-[-10000px] top-0 prose-print p-8 bg-white"
+        style={{ display: "none", width: "703px" }}
+        dangerouslySetInnerHTML={{ __html: renderedMarkdown }}
+      />
 
       <footer className="border-t border-brand-border/40 py-4 px-4 text-center text-xs text-brand-muted">
         <div className="flex items-center justify-center space-x-4">
