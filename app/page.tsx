@@ -58,63 +58,6 @@ function renderMarkdown(markdown: string) {
     .join("");
 }
 
-function generateMarkdown(userIdea: string, language: Language) {
-  const now = new Date().toISOString().split("T")[0];
-  const languageLabel = language === "id" ? "Bahasa Indonesia" : "English";
-
-  return `# 📋 Product Requirement Document (PRD) — PRD Studio Output
-
-> **Generated on:** ${now} | **Language:** ${languageLabel}  
-> **Source Prompt:** "${userIdea}"
-
----
-
-## 1. Project Overview
-Aplikasi ini dirancang berdasarkan kebutuhan: *${userIdea}*. Solusi ini difokuskan pada pengalaman pengguna yang efisien, cepat, dan terintegrasi secara mulus.
-
-## 2. Goals & Objectives
-- **Automasi:** Mengurangi proses manual dalam pencatatan dan manajemen data.
-- **Kemudahan Akses:** Antarmuka responsif dan intuitif untuk semua perangkat.
-- **Integritas Data:** Penyimpanan terstruktur dengan performa tinggi.
-
-## 3. MVP Features
-### 3.1 Core Features
-1. **Input & Parsing Otomatis:** Sistem dapat menerima masukan pengguna dan mengubahnya menjadi format terstruktur.
-2. **Dashboard Analytics:** Ringkasan visual real-time mengenai performa dan metrik utama.
-3. **Notifikasi & Pengingat:** Sistem peringatan otomatis berdasarkan batas (threshold) yang dikustomisasi.
-
-### 3.2 User Stories
-- *Sebagai pengguna*, saya ingin dapat mencatat data dengan cepat agar tidak menyita waktu.
-- *Sebagai admin*, saya ingin melihat ringkasan performa harian/bulanan dalam satu layar.
-
----
-
-## 4. Proposed Tech Stack
-- **Frontend:** Next.js 16 (App Router), TypeScript, Tailwind CSS v4
-- **Backend:** Python / FastAPI
-- **AI Engine:** Google Gemini API
-- **Database:** PostgreSQL / Supabase
-
----
-
-## 5. System Architecture
-\`\`\`text
-User Interface (Next.js) ---> API Gateway (FastAPI) ---> AI Engine (Gemini)
-                                     |
-                                     v
-                               Database (PostgreSQL)
-\`\`\`
-
----
-
-## 6. Action Items & Sprint Plan
-- [x] Refinement Ide & Definisi Scope
-- [ ] Setup Repository & Boilerplate Tech Stack
-- [ ] Integrasi Gemini API
-- [ ] Pengujian User Acceptance Test (UAT)
-`;
-}
-
 export default function Home() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -166,7 +109,7 @@ export default function Home() {
     setCurrentStep(step);
   };
 
-  const generatePRD = () => {
+  const generatePRD = async () => {
     const trimmedIdea = idea.trim();
     if (!trimmedIdea) {
       showToast("Silakan tuliskan ide produk Anda terlebih dahulu!");
@@ -195,19 +138,38 @@ export default function Home() {
         index += 1;
         return;
       }
-
       if (loadingIntervalRef.current) {
         clearInterval(loadingIntervalRef.current);
       }
-
-      loadingTimeoutRef.current = setTimeout(() => {
-        setCurrentMarkdown(generateMarkdown(trimmedIdea, language));
-        setIsLoading(false);
-        setCurrentStep(2);
-        setViewMode("preview");
-        showToast("PRD Berhasil Dibuat oleh AI!");
-      }, 400);
     }, 500);
+
+    try {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea: trimmedIdea, language }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        throw new Error(data?.detail ?? data?.error ?? "Gagal generate PRD");
+      }
+
+      setCurrentMarkdown(data.markdown);
+      setCurrentStep(2);
+      setViewMode("preview");
+      showToast("PRD Berhasil Dibuat oleh AI!");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan tidak diketahui";
+      showToast(msg);
+      setCurrentStep(1);
+    } finally {
+      if (loadingIntervalRef.current) {
+        clearInterval(loadingIntervalRef.current);
+      }
+      setIsLoading(false);
+    }
   };
 
   const copyMarkdown = async () => {
@@ -237,15 +199,19 @@ export default function Home() {
   };
 
   useEffect(() => {
+    const intervalRef = loadingIntervalRef;
+    const timeoutRef = loadingTimeoutRef;
+    const toastRef = toastTimeoutRef;
+
     return () => {
-      if (loadingIntervalRef.current) {
-        clearInterval(loadingIntervalRef.current);
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
       }
-      if (loadingTimeoutRef.current) {
-        clearTimeout(loadingTimeoutRef.current);
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
       }
-      if (toastTimeoutRef.current) {
-        clearTimeout(toastTimeoutRef.current);
+      if (toastRef.current) {
+        clearTimeout(toastRef.current);
       }
     };
   }, []);
